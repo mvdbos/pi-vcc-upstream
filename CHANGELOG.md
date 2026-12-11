@@ -4,6 +4,7 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+- **`trackCommands` also reads `bg_run` calls, and keeps entries up to 300 characters** — long checks started in the background were never tracked, and an entry was cut at 80 characters, so a `VAR="..."` prefix such as a stated reason lost the command after it. An agent rerunning such a check after compaction retyped it from memory and dropped the variable.
 - Omit exact Goal-generated scheduling-only user messages from summary content.
   Matching goal ID/iteration and a UUID continuation marker are required. Mixed
   genuine user text remains intact, and original user-turn cut boundaries remain

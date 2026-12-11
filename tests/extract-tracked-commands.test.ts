@@ -72,13 +72,34 @@ describe("extractTrackedCommands", () => {
   });
 
   it("keeps full strings in the ledger (dedup sees untruncated), truncates only at render", () => {
-    const longArgs = "x".repeat(200);
+    const longArgs = "x".repeat(400);
     const act = extractTrackedCommands([bash(`aws ec2 ${longArgs}`)], TRACK);
     const stored = [...act.byCommand.get("aws")!][0];
-    expect(stored.length).toBeGreaterThan(200); // full fidelity for dedup
+    expect(stored.length).toBeGreaterThan(400); // full fidelity for dedup
     const rendered = formatTrackedCommands(act)[0];
     expect(rendered).toContain("…");
-    expect(rendered.length).toBeLessThanOrEqual(5 + 80 + 1); // "aws: " + entry + "…"
+    expect(rendered.length).toBeLessThanOrEqual(5 + 300 + 1); // "aws: " + entry + "…"
+  });
+
+  it("reads bg_run commands like bash ones, keeping a VAR= prefix whole at render", () => {
+    const reason = "the browser check timed out under load; ".repeat(3).trim();
+    const cmd = `GATE_CHANGE_REASON="${reason}" npm run check:full`;
+    const act = extractTrackedCommands(
+      [{ kind: "tool_call", name: "bg_run", args: { command: cmd, purpose: "check" } }],
+      ["npm"],
+    );
+    expect([...act.byCommand.get("npm")!]).toEqual([cmd]);
+    expect(formatTrackedCommands(act)[0]).toBe(`npm: ${cmd}`);
+  });
+
+  it("finds the command after a quoted VAR= value that holds spaces (bash too)", () => {
+    const act = extractTrackedCommands([bash('REASON="a b c" kubectl get pods')], TRACK);
+    expect([...act.byCommand.get("kubectl")!]).toEqual(['REASON="a b c" kubectl get pods']);
+  });
+
+  it("ignores other tools' command arguments", () => {
+    const act = extractTrackedCommands([{ kind: "tool_call", name: "task", args: { command: "npm test" } }], ["npm"]);
+    expect(act.byCommand.get("npm")!.size).toBe(0);
   });
 
   it("scans inside a QUOTED ssh remote-command string for other tracked names", () => {

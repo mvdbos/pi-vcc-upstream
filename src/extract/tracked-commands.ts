@@ -3,8 +3,16 @@ import { withNestedCalls } from "../core/nested-calls";
 import { capItems } from "../core/format";
 
 /** Maximum characters kept per captured entry (a truncated one-liner, not a
- * parsed structure -- deliberately shallow, see module docstring below). */
-const MAX_ENTRY_CHARS = 80;
+ * parsed structure -- deliberately shallow, see module docstring below).
+ * 300, like `vcc_recall`'s list clip: a `VAR="..."` prefix (a stated reason, a
+ * config path) plus the command must survive, or rerunning it after
+ * compaction drops the variable. */
+const MAX_ENTRY_CHARS = 300;
+
+/** Tools whose `command` argument is a shell command line: `bash`, and
+ * `bg_run` (background tasks: long checks, dev servers), which is how long
+ * gates are started -- the commands most worth rerunning exactly. */
+const COMMAND_TOOLS = new Set(["bash", "bg_run"]);
 
 /** Single-pass quote-aware scan: returns the index of every UNQUOTED
  * shell separator (`;`, `&`, `|`, newline). Quote state tracks ' and "
@@ -57,10 +65,12 @@ const WRAPPER_VALUE_FLAGS: Record<string, RegExp> = {
 };
 
 /** Next token from pos on the same line: a newline is a separator, so a
- * lone `VAR=x` line must not borrow the command on the next one. */
+ * lone `VAR=x` line must not borrow the command on the next one. Quotes
+ * keep their spaces, so `VAR="two words" cmd` is one prefix, then `cmd`. */
+const SHELL_WORD = /^(?:[^\s"']|"(?:[^"\\]|\\.)*"|'[^']*')+/;
 const tokenAt = (cmd: string, pos: number): [string, number] => {
   while (pos < cmd.length && (cmd[pos] === " " || cmd[pos] === "\t")) pos++;
-  const t = cmd.slice(pos).match(/^\S+/)?.[0] ?? "";
+  const t = cmd.slice(pos).match(SHELL_WORD)?.[0] ?? "";
   return [t, pos];
 };
 
@@ -157,7 +167,7 @@ export const extractTrackedCommands = (
   const trackSsh = trackCommands.includes("ssh");
 
   for (const b of withNestedCalls(blocks)) {
-    if (b.kind !== "tool_call" || b.name !== "bash") continue;
+    if (b.kind !== "tool_call" || !COMMAND_TOOLS.has(b.name)) continue;
     const cmd = typeof b.args.command === "string" ? b.args.command : "";
     if (!cmd) continue;
 
